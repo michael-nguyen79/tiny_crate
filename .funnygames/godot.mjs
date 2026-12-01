@@ -2,12 +2,19 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
+// Godot 3.6.2 linux_headless RasterizerDummy emits this exact line when freeing dummy NULL RIDs.
+const ignoredHeadlessDiagnostics = new Set([
+  'ERROR: VisualServer attempted to free a NULL RID.',
+]);
+
 function run(godot, project, args, phase, strict) {
   const result = spawnSync(godot, ['--no-window', '--audio-driver', 'Dummy', '--path', project, ...args], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000, maxBuffer: 16 * 1024 * 1024,
   });
   const text = stripVTControlCharacters(`${result.stdout ?? ''}\n${result.stderr ?? ''}`);
-  const diagnostics = text.split(/\r?\n/).filter(line => /^\s*(?:SCRIPT\s+ERROR\b|ERROR\b|Parse\s*Error\b)\s*:?/i.test(line));
+  const diagnostics = text
+    .split(/\r?\n/)
+    .filter(line => /^\s*(?:SCRIPT\s+ERROR\b|ERROR\b|Parse\s*Error\b)\s*:?/i.test(line) && !ignoredHeadlessDiagnostics.has(line.trim()));
   if (result.error || result.status !== 0 || (strict && diagnostics.length)) {
     throw new Error(`Godot ${phase} failed${diagnostics.length ? ' with diagnostics' : ''} (exit ${result.status ?? result.signal ?? 'unknown'}):\n${diagnostics.length ? diagnostics.join('\n') : text.trim()}${result.error ? `\n${result.error.message}` : ''}`);
   }
