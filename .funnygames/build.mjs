@@ -4,19 +4,23 @@ import {
   mkdir,
   readFile,
   readdir,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   releaseContext,
   prepareProject,
+  prepareKeyScript,
   webPreset,
   adaptHtml,
 } from "./build-lib.mjs";
+
+import { exportWeb } from "./godot.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const sourceRoot = path.join(root, ".");
@@ -37,9 +41,10 @@ if (context.releaseId && !context.releaseId.startsWith(`${sha}-`))
   throw new Error(
     "GAME_RELEASE_ID SHA must match the checked-out source revision",
   );
-const output = path.join(root, "dist");
+const finalOutput = path.join(root, "dist");
 const scratch = await mkdtemp(path.join(tmpdir(), "funnygames-tiny-crate-"));
 const staged = path.join(scratch, "project");
+const output = path.join(scratch, "output");
 try {
   await cp(sourceRoot, staged, {
     recursive: true,
@@ -62,22 +67,16 @@ try {
     prepareProject(await readFile(path.join(staged, "project.godot"), "utf8")),
   );
   await writeFile(path.join(staged, "export_presets.cfg"), webPreset);
+  const keyScriptPath = path.join(staged, "src/menu/options/Key.gd");
+  await writeFile(
+    keyScriptPath,
+    prepareKeyScript(await readFile(keyScriptPath, "utf8")),
+  );
 
   await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
-  for (const args of [
-    ["--export", "FunnyGames R2 Web", path.join(output, "index.html")],
-  ]) {
-    const result = spawnSync(
-      godot,
-      ["--no-window", "--audio-driver", "Dummy", "--path", staged, ...args],
-      { stdio: "inherit", timeout: 300000 },
-    );
-    if (result.error || result.status !== 0)
-      throw (
-        result.error || new Error(`Godot ${args[0]} exited ${result.status}`)
-      );
-  }
+  await rm(finalOutput, { recursive: true, force: true });
+  exportWeb(godot, staged, output, scratch);
   for (const name of ["index.html", "index.js", "index.wasm", "index.pck"])
     await readFile(path.join(output, name));
   const files = await readdir(output);
@@ -122,6 +121,7 @@ try {
     path.join(output, "licenses.html"),
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tiny Crate — Licenses and source</title><style>body{max-width:56rem;margin:3rem auto;padding:0 1rem;font:18px/1.5 system-ui}a{color:#1260a0}</style><h1>Tiny Crate</h1><p>Project, asset, and Godot Engine notices are preserved below. Exact source revision and build instructions are in SOURCE.txt.</p><ul>${licenseFiles.map((name) => `<li><a href="licenses/${name}">${name}</a></li>`).join("")}</ul><p><a href="index.html">Return to game</a></p></html>`,
   );
+  await rename(output, finalOutput);
   console.log(`Built tiny-crate at ${context.basePath}: ${files.join(", ")}`);
 } finally {
   await rm(scratch, { recursive: true, force: true });

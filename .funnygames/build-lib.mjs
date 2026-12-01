@@ -65,3 +65,16 @@ export function adaptHtml(html, { basePath }) {
       '<a href="licenses.html" style="position:fixed;right:8px;bottom:4px;color:#aaa;font:11px sans-serif;z-index:10">Licenses &amp; source</a>\n</body>',
     );
 }
+
+// Guard set_is_connect during headless editor export before autoloads run.
+export function prepareKeyScript(source) {
+  const pattern =
+    /func set_is_connect\(arg := is_connect\):\r?\n\tis_connect = arg(\r?\n)/;
+  const match = source.match(pattern);
+  if (!match)
+    throw new Error("Missing set_is_connect setter in Key.gd");
+  return source.replace(
+    pattern,
+    `$&` + `\tif Engine.editor_hint: return${match[1]}`,
+  );
+}
