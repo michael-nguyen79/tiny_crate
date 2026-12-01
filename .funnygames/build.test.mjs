@@ -61,7 +61,7 @@ if (available) {
       { basePath: `/releases/${release}/` },
     );
     assert.match(html, new RegExp(`<base href="/releases/${release}/">`));
-    assert.match(html, /href="licenses.html"/);
+    assert.doesNotMatch(html, /href="licenses.html"/);
     assert.doesNotMatch(html, /persistentPaths|serviceWorker|https?:/);
   });
   test("guards Key.gd set_is_connect during editor export while preserving runtime connection", async () => {
