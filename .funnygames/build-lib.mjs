@@ -1,0 +1,80 @@
+export function releaseContext(env) {
+  const releaseId = env.GAME_RELEASE_ID;
+  const basePath = env.GAME_BASE_PATH;
+  if (releaseId === undefined && basePath === undefined)
+    return { releaseId: null, basePath: "./" };
+  if (
+    !releaseId ||
+    !/^[a-f0-9]{40}-[1-9][0-9]*-[1-9][0-9]*$/.test(releaseId) ||
+    basePath !== `/releases/${releaseId}/`
+  ) {
+    throw new Error(
+      "Set GAME_RELEASE_ID to <sha40>-<runid>-<attempt> and GAME_BASE_PATH to /releases/<same-id>/ together",
+    );
+  }
+  return { releaseId, basePath };
+}
+
+export function prepareProject(source) {
+  let project = source;
+
+  project = project.replace(/quality\/driver\/driver_name=.*\n/g, "");
+  if (!project.includes("[rendering]"))
+    throw new Error("Missing rendering settings");
+  return project.replace(
+    "[rendering]",
+    '[rendering]\n\nquality/driver/driver_name="GLES2"\nvram_compression/import_etc=true\nvram_compression/import_s3tc=true',
+  );
+}
+
+// A dedicated temporary profile preserves every checked-in native/web profile.
+export const webPreset = `[preset.0]
+name="FunnyGames R2 Web"
+platform="HTML5"
+runnable=true
+custom_features=""
+export_filter="all_resources"
+include_filter="*.json,*.txt,*.csv,*.cfg,*.md"
+exclude_filter=".funnygames/*,dist/*,export/*,Exports/*,linux/*,android/*,addons/*"
+export_path=""
+script_export_mode=1
+script_encryption_key=""
+
+[preset.0.options]
+custom_template/debug=""
+custom_template/release=""
+variant/export_type=0
+vram_texture_compression/for_desktop=true
+vram_texture_compression/for_mobile=true
+html/export_icon=true
+html/custom_html_shell=""
+html/head_include=""
+html/canvas_resize_policy=2
+html/focus_canvas_on_start=true
+html/experimental_virtual_keyboard=false
+progressive_web_app/enabled=false
+`;
+
+export function adaptHtml(html, { basePath }) {
+  if (!html.includes("<head>") || !html.includes("</body>"))
+    throw new Error("Unexpected Godot HTML shell");
+  return html
+    .replace("<head>", `<head>\n<base href="${basePath}">`)
+    .replace(
+      "</body>",
+      '<a href="licenses.html" style="position:fixed;right:8px;bottom:4px;color:#aaa;font:11px sans-serif;z-index:10">Licenses &amp; source</a>\n</body>',
+    );
+}
+
+// Guard set_is_connect during headless editor export before autoloads run.
+export function prepareKeyScript(source) {
+  const pattern =
+    /func set_is_connect\(arg := is_connect\):\r?\n\tis_connect = arg(\r?\n)/;
+  const match = source.match(pattern);
+  if (!match)
+    throw new Error("Missing set_is_connect setter in Key.gd");
+  return source.replace(
+    pattern,
+    `$&` + `\tif Engine.editor_hint: return${match[1]}`,
+  );
+}
